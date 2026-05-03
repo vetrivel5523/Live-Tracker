@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PulseTrack</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: system-ui;
+            background: #0f172a;
+            color: #e5e7eb;
+        }
+
+        header {
+            text-align: center;
+            padding: 14px;
+            font-weight: 600;
+            background: #020617;
+        }
+
+        /* CONTAINER */
+        .container {
+            width: 100%;
+            max-width: 420px;
+            margin: auto;
+            padding: 12px;
+        }
+
+        /* CARD */
+        .card {
+            background: #1e293b;
+            padding: 16px;
+            border-radius: 14px;
+            margin-bottom: 12px;
+        }
+
+        /* TODAY BOX */
+        .today-box {
+            text-align: center;
+        }
+
+        .today-label {
+            font-size: 13px;
+            opacity: 0.6;
+        }
+
+        .today-date {
+            font-size: 20px;
+            font-weight: bold;
+            margin: 6px 0 10px;
+        }
+
+        /* INPUT */
+        input {
+            width: 100%;
+            height: 44px;
+            border-radius: 10px;
+            border: none;
+            padding: 0 10px;
+            background: #334155;
+            color: white;
+            font-size: 14px;
+            margin-bottom: 8px;
+        }
+
+        /* BUTTON */
+        .btn {
+            width: 100%;
+            height: 44px;
+            border-radius: 10px;
+            border: none;
+            font-weight: 600;
+            background: linear-gradient(135deg, #22c55e, #06b6d4);
+            margin-top: 6px;
+        }
+
+        /* GRID */
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        /* LIST */
+        ul {
+            padding: 0;
+            list-style: none;
+        }
+
+        li {
+            background: #334155;
+            padding: 10px;
+            border-radius: 8px;
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 6px;
+        }
+
+        .delete {
+            background: red;
+            padding: 3px 6px;
+            border-radius: 5px;
+        }
+
+        /* REPORT */
+        .report {
+            max-height: 200px;
+            overflow: auto;
+            margin-top: 8px;
+        }
+
+        .day {
+            background: #334155;
+            padding: 8px;
+            border-radius: 8px;
+            margin-top: 6px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <header>⚡ PulseTrack</header>
+
+    <div class="container">
+
+        <!-- TODAY BOX -->
+        <div class="card today-box">
+            <div class="today-label">Today</div>
+            <div class="today-date" id="currentDate"></div>
+            <input type="date" id="datePicker">
+        </div>
+
+        <!-- SHIFT -->
+        <div class="card">
+            <h3>Shift</h3>
+            <input type="time" id="inTime">
+            <input type="time" id="outTime">
+            <button class="btn" onclick="saveShift()">Save Shift</button>
+            <div id="shiftReport"></div>
+        </div>
+
+        <!-- EXPENSE -->
+        <div class="card">
+            <h3>Expenses</h3>
+            <input id="desc" placeholder="Description">
+            <input id="amount" type="number" placeholder="Amount (£)">
+            <button class="btn" onclick="addExpense()">Add Expense</button>
+
+            <ul id="list"></ul>
+            <div>Total: £<span id="total">0</span></div>
+        </div>
+
+        <!-- SUMMARY -->
+        <div class="card">
+            <h3>Summary</h3>
+            <div id="summary"></div>
+        </div>
+
+        <!-- REPORT -->
+        <div class="card">
+            <h3>Reports</h3>
+
+            <div class="grid">
+                <button class="btn" onclick="report(1)">Daily</button>
+                <button class="btn" onclick="report(7)">Weekly</button>
+                <button class="btn" onclick="report(14)">2 Weeks</button>
+                <button class="btn" onclick="report(30)">Monthly</button>
+            </div>
+
+            <button class="btn" onclick="exportCSV()">Export Excel</button>
+            <button class="btn" onclick="copyReport()">Copy Report</button>
+
+            <div id="reportOutput" class="report"></div>
+        </div>
+
+        <!-- RESET -->
+        <div class="card">
+            <h3>Reset</h3>
+            <button class="btn" onclick="clearAll()">Clear All Data</button>
+        </div>
+
+    </div>
+
+    <script>
+
+        // FORMAT DATE
+        function formatDate(dateStr) {
+            let d = new Date(dateStr);
+            return d.toLocaleDateString("en-GB", {
+                day: "2-digit",
+                month: "short",
+                year: "numeric"
+            });
+        }
+
+        // TODAY KEY
+        function todayKey() {
+            return new Date().toISOString().split("T")[0];
+        }
+
+        let db = JSON.parse(localStorage.getItem("db")) || {};
+        let selectedDate = todayKey();
+
+        // INIT
+        datePicker.value = selectedDate;
+        currentDate.innerText = formatDate(selectedDate);
+
+        if (!db[selectedDate]) {
+            db[selectedDate] = { expenses: [], shift: {} };
+        }
+
+        // CHANGE DATE
+        datePicker.addEventListener("change", () => {
+            selectedDate = datePicker.value;
+
+            if (!db[selectedDate]) {
+                db[selectedDate] = { expenses: [], shift: {} };
+            }
+
+            currentDate.innerText = formatDate(selectedDate);
+            render();
+        });
+
+        // SAVE
+        function save() {
+            localStorage.setItem("db", JSON.stringify(db));
+        }
+
+        // FORMAT TIME
+        function format(mins) {
+            let h = Math.floor(mins / 60);
+            let m = mins % 60;
+            return `${h}h ${m}m`;
+        }
+
+        // SHIFT
+        function saveShift() {
+            if (!inTime.value || !outTime.value) return;
+
+            let [h1, m1] = inTime.value.split(":").map(Number);
+            let [h2, m2] = outTime.value.split(":").map(Number);
+
+            let start = h1 * 60 + m1;
+            let end = h2 * 60 + m2;
+
+            if (end < start) return alert("Invalid time");
+
+            db[selectedDate].shift = {
+                in: inTime.value,
+                out: outTime.value,
+                minutes: end - start
+            };
+
+            save();
+            render();
+
+            inTime.value = "";
+            outTime.value = "";
+        }
+
+        // EXPENSE
+        function addExpense() {
+            if (!desc.value || !amount.value) return;
+
+            db[selectedDate].expenses.push({
+                desc: desc.value,
+                amount: amount.value
+            });
+
+            save();
+            render();
+
+            desc.value = "";
+            amount.value = "";
+        }
+
+        function delExp(i) {
+            db[selectedDate].expenses.splice(i, 1);
+            save();
+            render();
+        }
+
+        // REPORT
+        let lastText = "";
+
+        function report(days) {
+            let out = "";
+            let text = "";
+            let now = new Date();
+
+            for (let i = 0; i < days; i++) {
+                let d = new Date();
+                d.setDate(now.getDate() - i);
+                let key = d.toISOString().split("T")[0];
+
+                if (!db[key]) continue;
+
+                let day = db[key];
+                let total = day.expenses.reduce((a, b) => a + Number(b.amount), 0);
+                let mins = day.shift.minutes || 0;
+
+                text += `${key} £${total} ${format(mins)}\n`;
+
+                out += `
+        <div class="day">
+        <b>${key}</b><br>
+        In:${day.shift.in || "-"}<br>
+        Out:${day.shift.out || "-"}<br>
+        Worked:${format(mins)}<br>
+        Total:£${total}
+        </div>`;
+            }
+
+            lastText = text;
+            reportOutput.innerHTML = out;
+        }
+
+        // EXPORT FIX
+        function exportCSV() {
+            let csv = "Date,In,Out,Worked,Amount\n";
+
+            Object.keys(db).forEach(date => {
+                let day = db[date];
+                let total = day.expenses.reduce((a, b) => a + Number(b.amount), 0);
+
+                csv += `${date},${day.shift.in || ""},${day.shift.out || ""},${format(day.shift.minutes || 0)},${total}\n`;
+            });
+
+            let blob = new Blob([csv], { type: "text/csv" });
+            let url = URL.createObjectURL(blob);
+
+            window.open(url); // mobile safe
+        }
+
+        // COPY
+        function copyReport() {
+            navigator.clipboard.writeText(lastText);
+            alert("Copied");
+        }
+
+        // CLEAR
+        function clearAll() {
+            if (!confirm("Delete all data?")) return;
+            localStorage.removeItem("db");
+            location.reload();
+        }
+
+        // RENDER
+        function render() {
+
+            let s = db[selectedDate].shift;
+
+            shiftReport.innerHTML = s.in ?
+                `In:${s.in}<br>Out:${s.out}<br>${format(s.minutes)}` : "";
+
+            let total = 0;
+            list.innerHTML = "";
+
+            db[selectedDate].expenses.forEach((e, i) => {
+                total += Number(e.amount);
+                list.innerHTML += `
+        <li>${e.desc} £${e.amount}
+        <span class="delete" onclick="delExp(${i})">X</span></li>`;
+            });
+
+            document.getElementById("total").innerText = total;
+
+            summary.innerHTML =
+                `Spent: £${total}<br>Worked: ${format(s.minutes || 0)}`;
+        }
+
+        render();
+
+    </script>
+
+</body>
+
+</html>
